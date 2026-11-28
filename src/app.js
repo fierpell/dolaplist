@@ -21,7 +21,7 @@ import {
   saveState,
 } from './storage.js';
 import { STRINGS } from './i18n.js';
-import { icon } from './icons.js';
+import { brandLogo, icon } from './icons.js';
 
 // Pure DOM builder — zero innerHTML (XSS-safe by construction)
 function el(tag, attrs = null, ...children) {
@@ -202,7 +202,7 @@ function renderTopbar(summary, uncheckedBasket) {
     el(
       'div',
       { className: 'fb-top-left' },
-      el('div', { className: 'fb-logo', title: s.brand }, 'd'),
+      el('div', { className: 'fb-logo', title: s.brand }, brandLogo(40)),
       el(
         'div',
         { className: 'fb-search' },

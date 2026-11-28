@@ -93,3 +93,48 @@ export function icon(name, size = 18) {
   }
   return svg;
 }
+
+export function brandLogo(size = 40) {
+  const svg = document.createElementNS(SVG_NS, 'svg');
+  svg.setAttribute('width', String(size));
+  svg.setAttribute('height', String(size));
+  svg.setAttribute('viewBox', '0 0 64 64');
+  svg.setAttribute('fill', 'none');
+  svg.setAttribute('aria-hidden', 'true');
+
+  const defs = document.createElementNS(SVG_NS, 'defs');
+  const grad = document.createElementNS(SVG_NS, 'linearGradient');
+  grad.setAttribute('id', 'dlLogoBg');
+  grad.setAttribute('x1', '8');
+  grad.setAttribute('y1', '6');
+  grad.setAttribute('x2', '56');
+  grad.setAttribute('y2', '58');
+  grad.setAttribute('gradientUnits', 'userSpaceOnUse');
+
+  const s1 = document.createElementNS(SVG_NS, 'stop');
+  s1.setAttribute('offset', '0%');
+  s1.setAttribute('stop-color', '#1B7BFF');
+  const s2 = document.createElementNS(SVG_NS, 'stop');
+  s2.setAttribute('offset', '100%');
+  s2.setAttribute('stop-color', '#0654D4');
+  grad.append(s1, s2);
+  defs.appendChild(grad);
+  svg.appendChild(defs);
+
+  const parts = [
+    ['rect', { x: '2', y: '2', width: '60', height: '60', rx: '18', fill: 'url(#dlLogoBg)' }],
+    ['rect', { x: '17', y: '12', width: '26', height: '40', rx: '6', fill: '#FFFFFF' }],
+    ['path', { d: 'M17 27H43', stroke: '#0866FF', 'stroke-width': '2.6' }],
+    ['path', { d: 'M23.5 17.5V22.5', stroke: '#0866FF', 'stroke-width': '2.8', 'stroke-linecap': 'round' }],
+    ['path', { d: 'M23.5 32.5V41.5', stroke: '#0866FF', 'stroke-width': '2.8', 'stroke-linecap': 'round' }],
+    ['circle', { cx: '45', cy: '45', r: '12', fill: '#31A24C', stroke: '#0866FF', 'stroke-width': '3' }],
+    ['path', { d: 'M39.8 45.2L43.2 48.6L50.4 41.4', stroke: '#FFFFFF', 'stroke-width': '3', 'stroke-linecap': 'round', 'stroke-linejoin': 'round' }],
+  ];
+
+  for (const [tag, attrs] of parts) {
+    const node = document.createElementNS(SVG_NS, tag);
+    for (const [k, v] of Object.entries(attrs)) node.setAttribute(k, v);
+    svg.appendChild(node);
+  }
+  return svg;
+}
