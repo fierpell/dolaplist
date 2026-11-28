@@ -23,7 +23,7 @@ import {
 import { STRINGS } from './i18n.js';
 import { icon } from './icons.js';
 
-// Safe declarative DOM builder (zero innerHTML — XSS-safe by construction)
+// Pure DOM builder — zero innerHTML (XSS-safe by construction)
 function el(tag, attrs = null, ...children) {
   const node = document.createElement(tag);
   if (attrs) {
@@ -70,7 +70,7 @@ function showToast(msg) {
     ui.toast = '';
     const elToast = document.getElementById('dl-toast');
     if (elToast) elToast.className = 'toast';
-  }, 2600);
+  }, 2500);
   const elToast = document.getElementById('dl-toast');
   if (elToast) {
     elToast.textContent = msg;
@@ -189,335 +189,358 @@ function renderExpiryBadge(item, todayStr) {
     else if (days === 0) label = s.daysToday;
     else label = s.daysLeft(days);
   }
-  return el('span', { className: `badge badge-${status}` }, icon('clock', 12), label);
+  return el('span', { className: `fb-badge fb-badge--${status} tabular` }, icon('clock', 12), label);
 }
 
-function renderSidebar(todayStr, uncheckedBasket) {
+function renderTopbar(summary, uncheckedBasket) {
   const s = t();
+  const urgentCount = summary.expired + summary.urgent;
+
+  return el(
+    'header',
+    { className: 'fb-topbar' },
+    el(
+      'div',
+      { className: 'fb-top-left' },
+      el('div', { className: 'fb-logo', title: s.brand }, 'd'),
+      el(
+        'div',
+        { className: 'fb-search' },
+        icon('search', 16),
+        el('input', {
+          type: 'search',
+          placeholder: ui.lang === 'tr' ? "DolapList'te ara..." : 'Search DolapList...',
+          value: ui.search,
+          onInput: (e) => {
+            ui.search = e.currentTarget.value;
+            render();
+          },
+        })
+      )
+    ),
+    el(
+      'nav',
+      { className: 'fb-top-center', 'aria-label': 'Primary Tabs' },
+      el(
+        'button',
+        {
+          type: 'button',
+          className: ui.tab === 'fridge' ? 'fb-nav-tab is-active' : 'fb-nav-tab',
+          onClick: () => { ui.tab = 'fridge'; render(); },
+        },
+        icon('fridge', 20),
+        s.tabFridge,
+        urgentCount > 0 ? el('span', { className: 'fb-notif-pill tabular' }, urgentCount) : null
+      ),
+      el(
+        'button',
+        {
+          type: 'button',
+          className: ui.tab === 'market' ? 'fb-nav-tab is-active' : 'fb-nav-tab',
+          onClick: () => { ui.tab = 'market'; render(); },
+        },
+        icon('basket', 20),
+        s.tabMarket,
+        uncheckedBasket > 0 ? el('span', { className: 'fb-notif-pill fb-notif-pill--soft tabular' }, uncheckedBasket) : null
+      )
+    ),
+    el(
+      'div',
+      { className: 'fb-top-right' },
+      el('button', { type: 'button', className: 'fb-circle-btn', title: s.backupExport, onClick: exportBackup }, icon('download', 17)),
+      el('button', { type: 'button', className: 'fb-circle-btn', title: s.backupImport, onClick: triggerImportBackup }, icon('upload', 17)),
+      el('button', { type: 'button', className: 'fb-circle-btn', title: 'TR / EN', onClick: toggleLang }, ui.lang.toUpperCase()),
+      el('button', { type: 'button', className: 'fb-circle-btn', title: ui.theme === 'dark' ? s.themeLight : s.themeDark, onClick: toggleTheme }, icon(ui.theme === 'dark' ? 'sun' : 'moon', 17))
+    )
+  );
+}
+
+function renderLeftRail(summary, todayStr) {
+  const s = t();
+  const statusRows = [
+    ['all', s.filterAll, null, summary.total],
+    ['expired', s.filterExpired, 'expired', summary.expired],
+    ['urgent', s.filterUrgent, 'urgent', summary.urgent],
+    ['soon', s.filterSoon, 'soon', summary.soon],
+    ['fresh', s.filterFresh, 'fresh', summary.fresh],
+  ];
+
+  const catCounts = new Map();
+  for (const item of state.fridge) {
+    catCounts.set(item.category, (catCounts.get(item.category) || 0) + 1);
+  }
+
   return el(
     'aside',
-    { className: 'sidebar' },
-    el(
-      'div',
-      null,
+    { className: 'fb-rail fb-rail--left' },
+    el('div', { className: 'fb-rail-heading' }, ui.lang === 'tr' ? 'SKT Filtreleri' : 'Expiry Filters'),
+    statusRows.map(([key, label, dot, count]) =>
       el(
-        'div',
-        { className: 'brand-row' },
-        el('div', { className: 'brand-mark' }, icon('fridge', 19)),
-        el('div', null, el('div', { className: 'brand-name' }, s.brand), el('div', { className: 'brand-sub' }, ui.lang === 'tr' ? 'Mutfak & Sepet' : 'Pantry & Basket'))
-      ),
-      el(
-        'nav',
-        { className: 'nav-stack', 'aria-label': 'Navigation' },
-        el(
-          'button',
-          {
-            type: 'button',
-            className: ui.tab === 'fridge' ? 'nav-item is-active' : 'nav-item',
-            onClick: () => { ui.tab = 'fridge'; render(); },
+        'button',
+        {
+          type: 'button',
+          className: ui.tab === 'fridge' && ui.filterStatus === key ? 'fb-shortcut is-active' : 'fb-shortcut',
+          onClick: () => {
+            ui.tab = 'fridge';
+            ui.filterStatus = key;
+            render();
           },
-          el('span', { className: 'nav-item__left' }, icon('fridge', 18), s.tabFridge),
-          el('span', { className: 'nav-badge tabular' }, state.fridge.length)
+        },
+        el(
+          'span',
+          { className: 'fb-shortcut__left' },
+          dot
+            ? el('span', { className: 'fb-shortcut-icon' }, el('span', { className: `fb-shortcut-dot dot-${dot}` }))
+            : el('span', { className: 'fb-shortcut-icon' }, icon('fridge', 16)),
+          label
         ),
-        el(
-          'button',
-          {
-            type: 'button',
-            className: ui.tab === 'market' ? 'nav-item is-active' : 'nav-item',
-            onClick: () => { ui.tab = 'market'; render(); },
-          },
-          el('span', { className: 'nav-item__left' }, icon('basket', 18), s.tabMarket),
-          el('span', { className: 'nav-badge tabular' }, uncheckedBasket)
-        )
-      ),
-      el(
-        'div',
-        { className: 'sidebar-cta' },
-        el(
-          'button',
-          {
-            type: 'button',
-            className: 'btn btn--primary btn--block',
-            onClick: () => {
-              const target = document.getElementById('dl-quick-input');
-              if (target) target.focus();
-            },
-          },
-          icon('plus', 16),
-          ui.tab === 'fridge' ? s.addSubmit : s.marketAddSubmit
-        )
+        el('span', { className: 'fb-shortcut-count tabular' }, count)
       )
     ),
-    el(
-      'div',
-      { className: 'sidebar-foot' },
-      el(
-        'div',
-        { className: 'sidebar-tools' },
-        el(
-          'button',
-          { type: 'button', className: 'btn btn--secondary btn--sm', style: 'flex:1', onClick: toggleTheme },
-          icon(ui.theme === 'dark' ? 'sun' : 'moon', 15),
-          ui.theme === 'dark' ? s.themeLight : s.themeDark
-        ),
-        el(
-          'button',
-          { type: 'button', className: 'btn btn--secondary btn--sm', onClick: toggleLang },
-          ui.lang.toUpperCase()
-        )
-      ),
-      el(
-        'div',
-        { className: 'sidebar-links' },
-        el('button', { type: 'button', className: 'link-btn', onClick: exportBackup }, icon('download', 13), s.backupExport),
-        el('button', { type: 'button', className: 'link-btn', onClick: triggerImportBackup }, icon('upload', 13), s.backupImport),
-        el(
-          'button',
-          {
-            type: 'button',
-            className: 'link-btn',
-            onClick: () => { state = createSampleState(todayStr); persistAndRender(); },
-          },
-          s.resetSample
-        ),
-        el(
-          'button',
-          {
-            type: 'button',
-            className: 'link-btn link-btn--danger',
-            onClick: () => { state = { version: 1, fridge: [], basket: [] }; persistAndRender(); },
-          },
-          s.clearAll
-        )
-      )
-    )
-  );
-}
-
-function renderFridgeView(todayStr) {
-  const s = t();
-  const summary = computeFridgeSummary(state.fridge, todayStr);
-  const restockCandidates = findRestockCandidates(state.fridge, state.basket, todayStr);
-  const attentionCount = summary.expired + summary.urgent;
-
-  const header = el(
-    'header',
-    { className: 'screen-header' },
-    el(
-      'div',
-      null,
-      el('div', { className: 'screen-greeting' }, s.tagline),
-      el('h1', { className: 'screen-title' }, s.tabFridge)
-    ),
-    el(
-      'div',
-      { className: 'header-pills' },
-      attentionCount > 0
-        ? el('span', { className: 'brass-pill tabular' }, icon('clock', 14), `${attentionCount} ${ui.lang === 'tr' ? 'öncelikli' : 'urgent'}`)
-        : null,
-      el(
-        'div',
-        { className: 'mobile-tools' },
-        el('button', { type: 'button', className: 'icon-btn', onClick: toggleLang, 'aria-label': 'Language' }, ui.lang.toUpperCase()),
-        el('button', { type: 'button', className: 'icon-btn', onClick: toggleTheme, 'aria-label': 'Theme' }, icon(ui.theme === 'dark' ? 'sun' : 'moon', 16))
-      )
-    )
-  );
-
-  const heroCard = el(
-    'section',
-    { className: restockCandidates.length > 0 ? 'home-hero' : 'home-hero home-hero--calm' },
-    el(
-      'div',
-      { className: 'hero-top' },
-      el('span', { className: 'hero-badge' }, el('span', { className: 'pulse-dot' }), ui.lang === 'tr' ? 'SKT Radarı' : 'Expiry Radar'),
-      el('span', { className: 'hero-date tabular' }, todayStr)
-    ),
-    el(
-      'div',
-      { className: 'hero-main' },
-      el(
-        'div',
-        { className: 'hero-count-wrap' },
-        el('span', { className: 'hero-count tabular' }, restockCandidates.length > 0 ? restockCandidates.length : summary.total),
-        el(
-          'div',
-          { className: 'hero-copy' },
-          el(
-            'span',
-            { className: 'hero-title' },
-            restockCandidates.length > 0
-              ? (ui.lang === 'tr' ? 'ürün markete hazır' : 'items ready for market')
-              : (ui.lang === 'tr' ? 'tüm ürünler güvende' : 'all items fresh')
-          ),
-          el(
-            'span',
-            { className: 'hero-sub' },
-            restockCandidates.length > 0
-              ? restockCandidates.slice(0, 4).map((c) => c.name).join(' · ')
-              : (ui.lang === 'tr' ? 'Acil son kullanma tarihi uyarısı yok.' : 'No urgent expiry alerts right now.')
-          )
-        )
-      ),
-      restockCandidates.length > 0
-        ? el(
-            'button',
-            {
-              type: 'button',
-              className: 'hero-cta',
-              onClick: () => {
-                const res = mergeIntoBasket(state.basket, restockCandidates, createId);
-                state.basket = res.basket;
-                persistAndRender();
-                showToast(t().toastAddedBasket(restockCandidates.length));
-              },
-            },
-            s.restockAction,
-            icon('arrowRight', 16)
-          )
-        : null
-    ),
-    el(
-      'div',
-      { className: 'hero-stats' },
-      el('div', { className: 'mini-stat' }, el('span', { className: 'mini-stat__num tabular' }, summary.total), el('span', { className: 'mini-stat__lbl' }, s.statTotal)),
-      el('div', { className: 'mini-stat' }, el('span', { className: 'mini-stat__num tabular' }, summary.expired), el('span', { className: 'mini-stat__lbl' }, s.statExpired)),
-      el('div', { className: 'mini-stat' }, el('span', { className: 'mini-stat__num tabular' }, summary.urgent), el('span', { className: 'mini-stat__lbl' }, s.statUrgent)),
-      el('div', { className: 'mini-stat' }, el('span', { className: 'mini-stat__num tabular' }, summary.soon), el('span', { className: 'mini-stat__lbl' }, s.statSoon))
-    )
-  );
-
-  const defaultExpiry = addDaysToDateStr(todayStr, 7);
-  let expiryInputRef = null;
-  const quickChips = [3, 7, 14, 30].map((d) =>
+    el('div', { className: 'fb-divider' }),
+    el('div', { className: 'fb-rail-heading' }, ui.lang === 'tr' ? 'Reyonlar / Kategoriler' : 'Categories'),
     el(
       'button',
       {
         type: 'button',
-        className: 'chip',
-        onClick: () => {
-          if (expiryInputRef) expiryInputRef.value = addDaysToDateStr(todayStr, d);
-        },
+        className: ui.filterCategory === 'all' ? 'fb-shortcut is-active' : 'fb-shortcut',
+        onClick: () => { ui.tab = 'fridge'; ui.filterCategory = 'all'; render(); },
       },
-      `+${d}${ui.lang === 'tr' ? 'g' : 'd'}`
+      el('span', { className: 'fb-shortcut__left' }, s.filterAll),
+      el('span', { className: 'fb-shortcut-count tabular' }, state.fridge.length)
+    ),
+    CATEGORIES.map((cat) =>
+      el(
+        'button',
+        {
+          type: 'button',
+          className: ui.filterCategory === cat ? 'fb-shortcut is-active' : 'fb-shortcut',
+          onClick: () => { ui.tab = 'fridge'; ui.filterCategory = cat; render(); },
+        },
+        el('span', { className: 'fb-shortcut__left' }, s.categories[cat]),
+        el('span', { className: 'fb-shortcut-count tabular' }, catCounts.get(cat) || 0)
+      )
+    ),
+    el('div', { className: 'fb-divider' }),
+    el(
+      'div',
+      { style: 'display:flex;gap:10px;padding:4px 10px;font-size:12.5px;color:var(--fb-muted)' },
+      el('button', { type: 'button', style: 'text-decoration:underline', onClick: () => { state = createSampleState(todayStr); persistAndRender(); } }, s.resetSample),
+      el('button', { type: 'button', style: 'text-decoration:underline', onClick: () => { state = { version: 1, fridge: [], basket: [] }; persistAndRender(); } }, s.clearAll)
     )
   );
+}
+
+function renderRightRail(restockCandidates, todayStr) {
+  const s = t();
+  const totalBasket = state.basket.length;
+  const checkedBasket = state.basket.filter((b) => b.checked).length;
+  const pct = totalBasket > 0 ? Math.round((checkedBasket / totalBasket) * 100) : 0;
+
+  return el(
+    'aside',
+    { className: 'fb-rail fb-rail--right' },
+    el(
+      'section',
+      { className: 'fb-side-card' },
+      el(
+        'div',
+        { className: 'fb-side-title' },
+        el('span', null, ui.lang === 'tr' ? 'Acil Eksikler' : 'Restock Radar'),
+        restockCandidates.length > 0 ? el('span', { className: 'fb-notif-pill tabular' }, restockCandidates.length) : null
+      ),
+      restockCandidates.length === 0
+        ? el('p', { className: 'fb-side-muted' }, ui.lang === 'tr' ? 'Acil bitecek veya eksik ürün yok.' : 'No urgent items right now.')
+        : [
+            el(
+              'div',
+              { className: 'fb-side-list' },
+              restockCandidates.slice(0, 5).map((c) =>
+                el(
+                  'div',
+                  { className: 'fb-side-row' },
+                  el('span', null, c.name),
+                  el(
+                    'span',
+                    { className: `fb-badge fb-badge--${c.reason === 'expired' ? 'expired' : 'urgent'}` },
+                    c.reason === 'expired' ? s.reasonExpired : c.reason === 'urgent' ? s.reasonUrgent : s.reasonLow
+                  )
+                )
+              )
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'fb-btn fb-btn--primary fb-btn--block',
+                onClick: () => {
+                  const res = mergeIntoBasket(state.basket, restockCandidates, createId);
+                  state.basket = res.basket;
+                  persistAndRender();
+                  showToast(t().toastAddedBasket(restockCandidates.length));
+                },
+              },
+              s.restockAction,
+              icon('arrowRight', 15)
+            ),
+          ]
+    ),
+    el(
+      'section',
+      { className: 'fb-side-card' },
+      el(
+        'div',
+        { className: 'fb-side-title' },
+        el('span', null, s.tabMarket),
+        el('span', { className: 'fb-side-muted tabular' }, `${checkedBasket}/${totalBasket}`)
+      ),
+      el('div', { className: 'fb-progress-bar' }, el('div', { className: 'fb-progress-fill', style: `width:${pct}%` })),
+      totalBasket === 0
+        ? el('p', { className: 'fb-side-muted' }, ui.lang === 'tr' ? 'Sepetin şu an boş.' : 'Your basket is empty.')
+        : el(
+            'div',
+            { className: 'fb-side-list' },
+            state.basket.slice(0, 4).map((b) =>
+              el(
+                'div',
+                { className: 'fb-side-row' },
+                el('span', { style: b.checked ? 'text-decoration:line-through;color:var(--fb-muted)' : '' }, b.name),
+                el('span', { className: 'fb-side-muted tabular' }, `${b.qty} ${b.unit}`)
+              )
+            )
+          ),
+      el(
+        'button',
+        {
+          type: 'button',
+          className: 'fb-btn fb-btn--secondary fb-btn--block',
+          onClick: () => { ui.tab = 'market'; render(); },
+        },
+        icon('basket', 15),
+        ui.lang === 'tr' ? 'Sepete git' : 'Open basket'
+      )
+    ),
+    el('div', { className: 'fb-side-muted tabular', style: 'padding:0 6px;font-size:12px' }, `DolapList · ${todayStr}`)
+  );
+}
+
+function renderFridgeFeed(summary, todayStr) {
+  const s = t();
+  const defaultExpiry = addDaysToDateStr(todayStr, 7);
+  let expiryInputRef = null;
 
   expiryInputRef = el('input', {
     type: 'date',
     name: 'expiryDate',
-    className: 'input input--sm',
+    className: 'fb-input-box',
     value: defaultExpiry,
     required: true,
     'aria-label': s.addExpiry,
   });
 
-  const addForm = el(
+  const statStrip = el(
+    'div',
+    { className: 'fb-stat-strip' },
+    el(
+      'button',
+      { type: 'button', className: 'fb-stat-tile fb-stat-tile--total', onClick: () => { ui.filterStatus = 'all'; render(); } },
+      el('span', { className: 'fb-stat-num tabular' }, summary.total),
+      el('span', { className: 'fb-stat-lbl' }, s.statTotal)
+    ),
+    el(
+      'button',
+      { type: 'button', className: 'fb-stat-tile fb-stat-tile--expired', onClick: () => { ui.filterStatus = 'expired'; render(); } },
+      el('span', { className: 'fb-stat-num tabular' }, summary.expired),
+      el('span', { className: 'fb-stat-lbl' }, s.statExpired)
+    ),
+    el(
+      'button',
+      { type: 'button', className: 'fb-stat-tile fb-stat-tile--urgent', onClick: () => { ui.filterStatus = 'urgent'; render(); } },
+      el('span', { className: 'fb-stat-num tabular' }, summary.urgent),
+      el('span', { className: 'fb-stat-lbl' }, s.statUrgent)
+    ),
+    el(
+      'button',
+      { type: 'button', className: 'fb-stat-tile fb-stat-tile--soon', onClick: () => { ui.filterStatus = 'soon'; render(); } },
+      el('span', { className: 'fb-stat-num tabular' }, summary.soon),
+      el('span', { className: 'fb-stat-lbl' }, s.statSoon)
+    )
+  );
+
+  const composer = el(
     'form',
     {
-      className: 'card',
+      className: 'fb-card',
       onSubmit: (e) => {
         e.preventDefault();
         handleAddFridgeItem(e.currentTarget);
       },
     },
-    el('div', { className: 'card-head' }, el('span', { className: 'card-kicker' }, s.addTitle)),
     el(
       'div',
-      { className: 'form-grid' },
+      { className: 'fb-composer-top' },
+      el('div', { className: 'fb-avatar' }, icon('plus', 20)),
       el('input', {
-        id: 'dl-quick-input',
         type: 'text',
         name: 'name',
-        className: 'input',
-        placeholder: s.addNamePlaceholder,
+        className: 'fb-pill-input',
+        placeholder: ui.lang === 'tr' ? 'Dolaba ne koyuyorsun? (Örn. Süzme yoğurt, süt...)' : 'What did you put in the fridge?',
         maxlength: '80',
         required: true,
-      }),
-      el(
-        'select',
-        { name: 'category', className: 'input', 'aria-label': s.addCategory },
-        CATEGORIES.map((cat) => el('option', { value: cat }, s.categories[cat]))
-      ),
-      el('input', {
-        type: 'number',
-        name: 'qty',
-        className: 'input',
-        value: '1',
-        min: '0.1',
-        step: 'any',
-        'aria-label': s.addQty,
-      }),
-      el(
-        'select',
-        { name: 'unit', className: 'input', 'aria-label': s.addUnit },
-        UNITS.map((u) => el('option', { value: u }, u))
-      )
+      })
     ),
     el(
       'div',
-      { className: 'form-bottom' },
+      { className: 'fb-composer-row' },
+      el(
+        'select',
+        { name: 'category', className: 'fb-select', style: 'flex:1;min-width:140px', 'aria-label': s.addCategory },
+        CATEGORIES.map((cat) => el('option', { value: cat }, s.categories[cat]))
+      ),
+      el('input', { type: 'number', name: 'qty', className: 'fb-input-box fb-qty-input', value: '1', min: '0.1', step: 'any' }),
+      el('select', { name: 'unit', className: 'fb-select' }, UNITS.map((u) => el('option', { value: u }, u))),
+      expiryInputRef
+    ),
+    el(
+      'div',
+      { className: 'fb-composer-foot' },
       el(
         'div',
-        { className: 'expiry-row' },
-        el('span', { className: 'field-label' }, s.addExpiry),
-        expiryInputRef,
-        el('div', { className: 'chip-row' }, quickChips)
+        { className: 'fb-chip-group' },
+        [3, 7, 14, 30].map((d) =>
+          el(
+            'button',
+            {
+              type: 'button',
+              className: 'fb-chip',
+              onClick: () => { if (expiryInputRef) expiryInputRef.value = addDaysToDateStr(todayStr, d); },
+            },
+            `+${d}${ui.lang === 'tr' ? 'g' : 'd'}`
+          )
+        )
       ),
-      el('button', { type: 'submit', className: 'btn btn--primary' }, icon('plus', 16), s.addSubmit)
+      el('button', { type: 'submit', className: 'fb-btn fb-btn--primary' }, icon('plus', 16), s.addSubmit)
     )
   );
 
-  const statusFilters = [
-    ['all', s.filterAll],
-    ['expired', s.filterExpired],
-    ['urgent', s.filterUrgent],
-    ['soon', s.filterSoon],
-    ['fresh', s.filterFresh],
-  ];
-
-  const toolbar = el(
+  const mobileFilters = el(
     'div',
-    { className: 'toolbar' },
-    el(
-      'div',
-      { className: 'segmented' },
-      statusFilters.map(([key, lbl]) =>
-        el(
-          'button',
-          {
-            type: 'button',
-            className: ui.filterStatus === key ? 'segmented__opt is-active' : 'segmented__opt',
-            onClick: () => { ui.filterStatus = key; render(); },
-          },
-          lbl
-        )
-      )
-    ),
-    el(
-      'div',
-      { className: 'toolbar-right' },
+    { className: 'fb-mobile-filters' },
+    [
+      ['all', s.filterAll],
+      ['expired', s.filterExpired],
+      ['urgent', s.filterUrgent],
+      ['soon', s.filterSoon],
+      ['fresh', s.filterFresh],
+    ].map(([key, lbl]) =>
       el(
-        'select',
+        'button',
         {
-          className: 'input input--sm',
-          value: ui.filterCategory,
-          onChange: (e) => { ui.filterCategory = e.currentTarget.value; render(); },
+          type: 'button',
+          className: ui.filterStatus === key ? 'fb-filter-chip is-active' : 'fb-filter-chip',
+          onClick: () => { ui.filterStatus = key; render(); },
         },
-        el('option', { value: 'all', selected: ui.filterCategory === 'all' }, s.filterAll),
-        CATEGORIES.map((cat) => el('option', { value: cat, selected: ui.filterCategory === cat }, s.categories[cat]))
-      ),
-      el(
-        'div',
-        { className: 'search-wrap' },
-        icon('search', 15),
-        el('input', {
-          type: 'search',
-          className: 'input input--sm',
-          placeholder: s.searchPlaceholder,
-          value: ui.search,
-          onInput: (e) => { ui.search = e.currentTarget.value; render(); },
-        })
+        lbl
       )
     )
   );
@@ -530,330 +553,270 @@ function renderFridgeView(todayStr) {
     return true;
   });
 
-  const listEl = visible.length === 0
-    ? el('div', { className: 'empty-state' }, el('div', { className: 'empty-icon' }, icon('fridge', 24)), el('p', { className: 'empty-text' }, s.emptyFridge))
-    : el(
-        'div',
-        { className: 'item-list' },
-        visible.map((item) => {
-          const { status } = getExpiryStatus(item.expiryDate, todayStr);
-          return el(
-            'article',
-            { className: 'item-card' },
+  const posts = visible.length === 0
+    ? el('div', { className: 'fb-empty' }, s.emptyFridge)
+    : visible.map((item) => {
+        const { status } = getExpiryStatus(item.expiryDate, todayStr);
+        return el(
+          'article',
+          { className: 'fb-post' },
+          el(
+            'div',
+            { className: 'fb-post-body' },
             el(
               'div',
-              { className: 'item-card__left' },
-              el('span', { className: `status-dot status-dot--${status}` }),
+              { className: 'fb-post-left' },
+              el('div', { className: `fb-status-avatar fb-status-avatar--${status}` }, icon('fridge', 18)),
               el(
                 'div',
-                { className: 'item-info' },
-                el('div', { className: 'item-title-row' }, el('span', { className: 'item-name' }, item.name), renderExpiryBadge(item, todayStr)),
-                el(
-                  'div',
-                  { className: 'item-meta' },
-                  el('span', { className: 'cat-tag' }, s.categories[item.category] || item.category),
-                  el('span', { className: 'tabular' }, `SKT ${item.expiryDate}`)
-                )
+                { className: 'fb-post-info' },
+                el('div', { className: 'fb-post-title-row' }, el('span', { className: 'fb-post-title' }, item.name), renderExpiryBadge(item, todayStr)),
+                el('div', { className: 'fb-post-meta tabular' }, `${s.categories[item.category] || item.category} · SKT ${item.expiryDate}`)
+              )
+            )
+          ),
+          el(
+            'div',
+            { className: 'fb-post-actions' },
+            el(
+              'div',
+              { className: 'fb-stepper' },
+              el(
+                'button',
+                {
+                  type: 'button',
+                  className: 'fb-step-btn',
+                  'aria-label': '-',
+                  onClick: () => {
+                    const step = item.unit === 'g' || item.unit === 'mL' ? 50 : 1;
+                    const nextQty = Number((item.qty - step).toFixed(2));
+                    if (nextQty <= 0) state.fridge = state.fridge.filter((x) => x.id !== item.id);
+                    else item.qty = nextQty;
+                    persistAndRender();
+                  },
+                },
+                icon('minus', 14)
+              ),
+              el('span', { className: 'fb-step-val tabular' }, `${item.qty} ${item.unit}`),
+              el(
+                'button',
+                {
+                  type: 'button',
+                  className: 'fb-step-btn',
+                  'aria-label': '+',
+                  onClick: () => {
+                    const step = item.unit === 'g' || item.unit === 'mL' ? 50 : 1;
+                    item.qty = Number((item.qty + step).toFixed(2));
+                    persistAndRender();
+                  },
+                },
+                icon('plus', 14)
               )
             ),
             el(
-              'div',
-              { className: 'item-actions' },
-              el(
-                'div',
-                { className: 'stepper' },
-                el(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'stepper__btn',
-                    'aria-label': '-',
-                    onClick: () => {
-                      const step = item.unit === 'g' || item.unit === 'mL' ? 50 : 1;
-                      const nextQty = Number((item.qty - step).toFixed(2));
-                      if (nextQty <= 0) state.fridge = state.fridge.filter((x) => x.id !== item.id);
-                      else item.qty = nextQty;
-                      persistAndRender();
-                    },
-                  },
-                  icon('minus', 14)
-                ),
-                el('span', { className: 'stepper__val tabular' }, `${item.qty} ${item.unit}`),
-                el(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'stepper__btn',
-                    'aria-label': '+',
-                    onClick: () => {
-                      const step = item.unit === 'g' || item.unit === 'mL' ? 50 : 1;
-                      item.qty = Number((item.qty + step).toFixed(2));
-                      persistAndRender();
-                    },
-                  },
-                  icon('plus', 14)
-                )
-              ),
-              el(
-                'button',
-                {
-                  type: 'button',
-                  className: 'btn btn--secondary btn--sm',
-                  onClick: () => {
-                    const res = mergeIntoBasket(
-                      state.basket,
-                      [{ name: item.name, category: item.category, qty: 1, unit: item.unit, reason: 'low' }],
-                      createId
-                    );
-                    state.basket = res.basket;
-                    persistAndRender();
-                    showToast(t().toastAddedBasket(1));
-                  },
+              'button',
+              {
+                type: 'button',
+                className: 'fb-action-btn fb-action-btn--blue',
+                onClick: () => {
+                  const res = mergeIntoBasket(
+                    state.basket,
+                    [{ name: item.name, category: item.category, qty: 1, unit: item.unit, reason: 'low' }],
+                    createId
+                  );
+                  state.basket = res.basket;
+                  persistAndRender();
+                  showToast(t().toastAddedBasket(1));
                 },
-                icon('basket', 14),
-                s.btnToMarket
-              ),
-              el(
-                'button',
-                {
-                  type: 'button',
-                  className: 'btn btn--clay btn--sm',
-                  onClick: () => {
-                    state.fridge = state.fridge.filter((x) => x.id !== item.id);
-                    persistAndRender();
-                  },
+              },
+              icon('basket', 16),
+              s.btnToMarket
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: 'fb-action-btn fb-action-btn--red',
+                onClick: () => {
+                  state.fridge = state.fridge.filter((x) => x.id !== item.id);
+                  persistAndRender();
                 },
-                icon('check', 14),
-                s.btnConsumed
-              )
+              },
+              icon('check', 16),
+              s.btnConsumed
             )
-          );
-        })
-      );
+          )
+        );
+      });
 
-  return [header, heroCard, addForm, toolbar, listEl];
+  return [statStrip, composer, mobileFilters, posts];
 }
 
-function renderMarketView(todayStr) {
+function renderMarketFeed() {
   const s = t();
   const total = state.basket.length;
   const checkedCount = state.basket.filter((b) => b.checked).length;
   const pct = total > 0 ? Math.round((checkedCount / total) * 100) : 0;
 
-  const header = el(
-    'header',
-    { className: 'screen-header' },
-    el(
-      'div',
-      null,
-      el('div', { className: 'screen-greeting' }, ui.lang === 'tr' ? 'Reyon sırasıyla alışveriş' : 'Aisle-grouped shopping'),
-      el('h1', { className: 'screen-title' }, s.tabMarket)
-    ),
-    el(
-      'div',
-      { className: 'header-pills' },
-      el(
-        'button',
-        {
-          type: 'button',
-          className: 'btn btn--secondary btn--sm',
-          disabled: total === 0,
-          onClick: async () => {
-            const text = formatBasketPlainText(state.basket, s.categories, s.tabMarket);
-            try {
-              await navigator.clipboard.writeText(text);
-            } catch {
-              // Clipboard unavailable in insecure context
-            }
-            showToast(s.copied);
-          },
-        },
-        icon('copy', 14),
-        s.btnCopyList
-      ),
-      el(
-        'div',
-        { className: 'mobile-tools' },
-        el('button', { type: 'button', className: 'icon-btn', onClick: toggleTheme, 'aria-label': 'Theme' }, icon(ui.theme === 'dark' ? 'sun' : 'moon', 16))
-      )
-    )
-  );
-
-  const heroBasket = el(
+  const progressCard = el(
     'section',
-    { className: total > 0 ? 'home-hero' : 'home-hero home-hero--calm' },
+    { className: 'fb-card fb-progress-wrap' },
     el(
       'div',
-      { className: 'hero-top' },
-      el('span', { className: 'hero-badge' }, el('span', { className: 'pulse-dot' }), ui.lang === 'tr' ? 'Sepet Durumu' : 'Basket Progress'),
-      el('span', { className: 'hero-date tabular' }, `${pct}%`)
-    ),
-    el(
-      'div',
-      { className: 'hero-main' },
+      { className: 'fb-progress-head' },
+      el('strong', { className: 'tabular', style: 'font-size:16px' }, s.basketProgress(checkedCount, total)),
       el(
         'div',
-        { className: 'hero-count-wrap' },
-        el('span', { className: 'hero-count tabular' }, `${checkedCount}/${total}`),
-        el('div', { className: 'hero-copy' }, el('span', { className: 'hero-title' }, s.basketProgress(checkedCount, total)), el('span', { className: 'hero-sub' }, todayStr))
-      ),
-      checkedCount > 0
-        ? el(
-            'button',
-            { type: 'button', className: 'hero-cta', onClick: openCheckoutModal },
-            s.btnCheckout,
-            icon('arrowRight', 16)
-          )
-        : null
+        { style: 'display:flex;gap:6px;flex-wrap:wrap' },
+        el(
+          'button',
+          {
+            type: 'button',
+            className: 'fb-btn fb-btn--secondary',
+            disabled: total === 0,
+            onClick: async () => {
+              const text = formatBasketPlainText(state.basket, s.categories, s.tabMarket);
+              try { await navigator.clipboard.writeText(text); } catch { /* ignore */ }
+              showToast(s.copied);
+            },
+          },
+          icon('copy', 15),
+          s.btnCopyList
+        ),
+        checkedCount > 0
+          ? el('button', { type: 'button', className: 'fb-btn fb-btn--primary', onClick: openCheckoutModal }, s.btnCheckout, icon('arrowRight', 15))
+          : null
+      )
     ),
-    el('div', { className: 'progress-track' }, el('div', { className: 'progress-fill', style: `width:${pct}%` }))
+    el('div', { className: 'fb-progress-bar' }, el('div', { className: 'fb-progress-fill', style: `width:${pct}%` }))
   );
 
-  const addForm = el(
+  const composer = el(
     'form',
     {
-      className: 'card',
+      className: 'fb-card',
       onSubmit: (e) => {
         e.preventDefault();
         handleAddBasketItem(e.currentTarget);
       },
     },
-    el('div', { className: 'card-head' }, el('span', { className: 'card-kicker' }, s.marketAddTitle)),
     el(
       'div',
-      { className: 'form-grid' },
+      { className: 'fb-composer-top' },
+      el('div', { className: 'fb-avatar' }, icon('basket', 19)),
       el('input', {
-        id: 'dl-quick-input',
         type: 'text',
         name: 'name',
-        className: 'input',
+        className: 'fb-pill-input',
         placeholder: s.marketNamePlaceholder,
         maxlength: '80',
         required: true,
-      }),
-      el(
-        'select',
-        { name: 'category', className: 'input', 'aria-label': s.addCategory },
-        CATEGORIES.map((cat) => el('option', { value: cat }, s.categories[cat]))
-      ),
-      el('input', { type: 'number', name: 'qty', className: 'input', value: '1', min: '0.1', step: 'any' }),
-      el('select', { name: 'unit', className: 'input' }, UNITS.map((u) => el('option', { value: u }, u)))
+      })
     ),
     el(
       'div',
-      { className: 'form-bottom' },
-      el('input', {
-        type: 'text',
-        name: 'note',
-        className: 'input input--sm',
-        style: 'flex:1;min-width:200px',
-        placeholder: s.marketNotePlaceholder,
-        maxlength: '80',
-      }),
-      el('button', { type: 'submit', className: 'btn btn--primary' }, icon('plus', 16), s.marketAddSubmit)
+      { className: 'fb-composer-row' },
+      el('select', { name: 'category', className: 'fb-select', style: 'flex:1;min-width:140px' }, CATEGORIES.map((cat) => el('option', { value: cat }, s.categories[cat]))),
+      el('input', { type: 'number', name: 'qty', className: 'fb-input-box fb-qty-input', value: '1', min: '0.1', step: 'any' }),
+      el('select', { name: 'unit', className: 'fb-select' }, UNITS.map((u) => el('option', { value: u }, u)))
+    ),
+    el(
+      'div',
+      { className: 'fb-composer-foot' },
+      el('input', { type: 'text', name: 'note', className: 'fb-input-box', style: 'flex:1;min-width:180px', placeholder: s.marketNotePlaceholder, maxlength: '80' }),
+      el('button', { type: 'submit', className: 'fb-btn fb-btn--primary' }, icon('plus', 16), s.marketAddSubmit)
     )
   );
 
   const groups = groupBasketByCategory(state.basket);
   const groupsEl = groups.length === 0
-    ? el('div', { className: 'empty-state' }, el('div', { className: 'empty-icon' }, icon('basket', 24)), el('p', { className: 'empty-text' }, s.emptyBasket))
-    : el(
-        'div',
-        { className: 'item-list', style: 'gap:18px' },
-        groups.map((group) =>
-          el(
-            'section',
-            { className: 'aisle-section' },
-            el('div', { className: 'aisle-header' }, el('span', { className: 'aisle-title' }, s.categories[group.category] || group.category), el('span', { className: 'nav-badge tabular' }, group.items.length)),
-            el(
-              'div',
-              { className: 'item-list' },
-              group.items.map((item) => {
-                const reasonMap = { expired: s.reasonExpired, urgent: s.reasonUrgent, low: s.reasonLow };
-                return el(
-                  'article',
-                  { className: item.checked ? 'item-card is-checked' : 'item-card' },
+    ? el('div', { className: 'fb-empty' }, s.emptyBasket)
+    : groups.map((group) =>
+        el(
+          'section',
+          { style: 'display:flex;flex-direction:column;gap:8px' },
+          el('div', { className: 'fb-aisle-title' }, el('span', null, s.categories[group.category] || group.category), el('span', { className: 'tabular' }, group.items.length)),
+          group.items.map((item) => {
+            const reasonMap = { expired: s.reasonExpired, urgent: s.reasonUrgent, low: s.reasonLow };
+            return el(
+              'article',
+              { className: item.checked ? 'fb-basket-row is-checked' : 'fb-basket-row' },
+              el(
+                'div',
+                {
+                  className: 'fb-check-trigger',
+                  role: 'checkbox',
+                  'aria-checked': String(item.checked),
+                  tabindex: '0',
+                  onClick: () => { item.checked = !item.checked; persistAndRender(); },
+                  onKeydown: (e) => {
+                    if (e.key === ' ' || e.key === 'Enter') { e.preventDefault(); item.checked = !item.checked; persistAndRender(); }
+                  },
+                },
+                el('span', { className: 'fb-checkbox' }, icon('check', 14)),
+                el(
+                  'div',
+                  { className: 'fb-post-info' },
                   el(
                     'div',
+                    { className: 'fb-post-title-row' },
+                    el('span', { className: 'fb-post-title' }, item.name),
+                    reasonMap[item.sourceReason]
+                      ? el('span', { className: `fb-badge fb-badge--${item.sourceReason === 'expired' ? 'expired' : 'urgent'}` }, reasonMap[item.sourceReason])
+                      : null
+                  ),
+                  item.note ? el('div', { className: 'fb-post-meta' }, item.note) : null
+                )
+              ),
+              el(
+                'div',
+                { style: 'display:flex;align-items:center;gap:6px' },
+                el(
+                  'div',
+                  { className: 'fb-stepper' },
+                  el(
+                    'button',
                     {
-                      className: 'basket-check',
-                      role: 'checkbox',
-                      'aria-checked': String(item.checked),
-                      tabindex: '0',
-                      onClick: () => { item.checked = !item.checked; persistAndRender(); },
-                      onKeydown: (e) => {
-                        if (e.key === ' ' || e.key === 'Enter') {
-                          e.preventDefault();
-                          item.checked = !item.checked;
-                          persistAndRender();
-                        }
+                      type: 'button',
+                      className: 'fb-step-btn',
+                      onClick: () => {
+                        const nextQty = Number((item.qty - 1).toFixed(2));
+                        if (nextQty <= 0) state.basket = state.basket.filter((x) => x.id !== item.id);
+                        else item.qty = nextQty;
+                        persistAndRender();
                       },
                     },
-                    el('span', { className: 'check-box' }, icon('check', 14)),
-                    el(
-                      'div',
-                      { className: 'item-info' },
-                      el(
-                        'div',
-                        { className: 'item-title-row' },
-                        el('span', { className: 'item-name' }, item.name),
-                        reasonMap[item.sourceReason]
-                          ? el('span', { className: `badge badge-${item.sourceReason === 'expired' ? 'expired' : 'urgent'}` }, reasonMap[item.sourceReason])
-                          : null
-                      ),
-                      item.note ? el('div', { className: 'item-meta' }, item.note) : null
-                    )
+                    icon('minus', 14)
                   ),
+                  el('span', { className: 'fb-step-val tabular' }, `${item.qty} ${item.unit}`),
                   el(
-                    'div',
-                    { className: 'item-actions' },
-                    el(
-                      'div',
-                      { className: 'stepper' },
-                      el(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'stepper__btn',
-                          onClick: () => {
-                            const nextQty = Number((item.qty - 1).toFixed(2));
-                            if (nextQty <= 0) state.basket = state.basket.filter((x) => x.id !== item.id);
-                            else item.qty = nextQty;
-                            persistAndRender();
-                          },
-                        },
-                        icon('minus', 14)
-                      ),
-                      el('span', { className: 'stepper__val tabular' }, `${item.qty} ${item.unit}`),
-                      el(
-                        'button',
-                        {
-                          type: 'button',
-                          className: 'stepper__btn',
-                          onClick: () => { item.qty = Number((item.qty + 1).toFixed(2)); persistAndRender(); },
-                        },
-                        icon('plus', 14)
-                      )
-                    ),
-                    el(
-                      'button',
-                      {
-                        type: 'button',
-                        className: 'icon-btn',
-                        'aria-label': 'Remove',
-                        onClick: () => { state.basket = state.basket.filter((x) => x.id !== item.id); persistAndRender(); },
-                      },
-                      icon('trash', 15)
-                    )
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'fb-step-btn',
+                      onClick: () => { item.qty = Number((item.qty + 1).toFixed(2)); persistAndRender(); },
+                    },
+                    icon('plus', 14)
                   )
-                );
-              })
-            )
-          )
+                ),
+                el(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'fb-circle-btn',
+                    style: 'width:32px;height:32px',
+                    'aria-label': 'Remove',
+                    onClick: () => { state.basket = state.basket.filter((x) => x.id !== item.id); persistAndRender(); },
+                  },
+                  icon('trash', 15)
+                )
+              )
+            );
+          })
         )
       );
 
-  return [header, heroBasket, addForm, groupsEl];
+  return [progressCard, composer, groupsEl];
 }
 
 function renderCheckoutModal() {
@@ -866,26 +829,29 @@ function renderCheckoutModal() {
     'div',
     {
       className: 'modal-backdrop',
-      onClick: (e) => {
-        if (e.target === e.currentTarget) { ui.checkoutOpen = false; render(); }
-      },
+      onClick: (e) => { if (e.target === e.currentTarget) { ui.checkoutOpen = false; render(); } },
     },
     el(
       'div',
       { className: 'modal-card', role: 'dialog', 'aria-modal': 'true' },
-      el('h2', { className: 'modal-title' }, s.checkoutTitle),
-      el('p', { className: 'modal-desc' }, s.checkoutDesc),
       el(
         'div',
-        { className: 'checkout-list' },
+        { className: 'modal-head' },
+        el('h2', { className: 'modal-title' }, s.checkoutTitle),
+        el('button', { type: 'button', className: 'fb-circle-btn', style: 'width:34px;height:34px', onClick: () => { ui.checkoutOpen = false; render(); } }, icon('x', 16))
+      ),
+      el(
+        'div',
+        { className: 'modal-body' },
+        el('p', { className: 'modal-desc' }, s.checkoutDesc),
         checkedItems.map((item) =>
           el(
             'div',
             { className: 'checkout-row' },
-            el('div', null, el('strong', null, item.name), el('span', { className: 'item-meta' }, ` ${item.qty} ${item.unit}`)),
+            el('div', null, el('strong', null, item.name), el('span', { className: 'fb-post-meta' }, ` (${item.qty} ${item.unit})`)),
             el('input', {
               type: 'date',
-              className: 'input input--sm',
+              className: 'fb-input-box',
               value: ui.checkoutDates[item.id] || '',
               onChange: (e) => { ui.checkoutDates[item.id] = e.currentTarget.value; },
             })
@@ -894,35 +860,9 @@ function renderCheckoutModal() {
       ),
       el(
         'div',
-        { className: 'modal-actions' },
-        el('button', { type: 'button', className: 'btn btn--secondary', onClick: () => { ui.checkoutOpen = false; render(); } }, s.checkoutCancel),
-        el('button', { type: 'button', className: 'btn btn--primary', onClick: confirmCheckout }, icon('check', 15), s.checkoutConfirm)
-      )
-    )
-  );
-}
-
-function renderMobileDock(uncheckedBasket) {
-  const s = t();
-  return el(
-    'nav',
-    { className: 'mobile-dock', 'aria-label': 'Mobile Navigation' },
-    el(
-      'div',
-      { className: 'mobile-dock__inner' },
-      el(
-        'button',
-        { type: 'button', className: ui.tab === 'fridge' ? 'dock-tab is-active' : 'dock-tab', onClick: () => { ui.tab = 'fridge'; render(); } },
-        icon('fridge', 17),
-        s.tabFridge,
-        el('span', { className: 'nav-badge tabular' }, state.fridge.length)
-      ),
-      el(
-        'button',
-        { type: 'button', className: ui.tab === 'market' ? 'dock-tab is-active' : 'dock-tab', onClick: () => { ui.tab = 'market'; render(); } },
-        icon('basket', 17),
-        s.tabMarket,
-        el('span', { className: 'nav-badge tabular' }, uncheckedBasket)
+        { className: 'modal-foot' },
+        el('button', { type: 'button', className: 'fb-btn fb-btn--secondary', onClick: () => { ui.checkoutOpen = false; render(); } }, s.checkoutCancel),
+        el('button', { type: 'button', className: 'fb-btn fb-btn--primary', onClick: confirmCheckout }, icon('check', 15), s.checkoutConfirm)
       )
     )
   );
@@ -932,18 +872,21 @@ function render() {
   const root = document.getElementById('app');
   if (!root) return;
   const todayStr = formatLocalDate();
+  const summary = computeFridgeSummary(state.fridge, todayStr);
+  const restockCandidates = findRestockCandidates(state.fridge, state.basket, todayStr);
   const uncheckedBasket = state.basket.filter((b) => !b.checked).length;
 
   const toastEl = el('div', { id: 'dl-toast', className: ui.toast ? 'toast is-visible' : 'toast', role: 'status' }, ui.toast);
 
   root.replaceChildren(
+    renderTopbar(summary, uncheckedBasket),
     el(
       'div',
-      { className: 'app-layout' },
-      renderSidebar(todayStr, uncheckedBasket),
-      el('main', { className: 'main-canvas' }, el('div', { className: 'main-inner' }, ui.tab === 'fridge' ? renderFridgeView(todayStr) : renderMarketView(todayStr)))
+      { className: 'fb-shell' },
+      renderLeftRail(summary, todayStr),
+      el('main', { className: 'fb-feed' }, ui.tab === 'fridge' ? renderFridgeFeed(summary, todayStr) : renderMarketFeed()),
+      renderRightRail(restockCandidates, todayStr)
     ),
-    renderMobileDock(uncheckedBasket),
     renderCheckoutModal(),
     toastEl
   );
