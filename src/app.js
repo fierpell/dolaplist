@@ -878,7 +878,7 @@ function render() {
 
   const toastEl = el('div', { id: 'dl-toast', className: ui.toast ? 'toast is-visible' : 'toast', role: 'status' }, ui.toast);
 
-  root.replaceChildren(
+  const nodes = [
     renderTopbar(summary, uncheckedBasket),
     el(
       'div',
@@ -888,8 +888,10 @@ function render() {
       renderRightRail(restockCandidates, todayStr)
     ),
     renderCheckoutModal(),
-    toastEl
-  );
+    toastEl,
+  ].filter(Boolean);
+
+  root.replaceChildren(...nodes);
 }
 
 render();
