@@ -36,7 +36,7 @@ function el(tag, attrs = null, ...children) {
       else node.setAttribute(k, String(v));
     }
   }
-  for (const child of children.flat()) {
+  for (const child of children.flat(Infinity)) {
     if (child === null || child === undefined || child === false) continue;
     node.appendChild(child instanceof Node ? child : document.createTextNode(String(child)));
   }
