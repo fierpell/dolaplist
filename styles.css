@@ -860,7 +860,10 @@ button { border: 0; background: none; padding: 0; cursor: pointer; touch-action:
   position: fixed;
   left: 20px;
   bottom: 20px;
-  padding: 11px 16px;
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
   border-radius: 8px;
   background: #242526;
   color: #FFFFFF;
@@ -874,7 +877,59 @@ button { border: 0; background: none; padding: 0; cursor: pointer; touch-action:
   z-index: 90;
 }
 
-.toast.is-visible { opacity: 1; transform: translateY(0); }
+.toast.is-visible { opacity: 1; transform: translateY(0); pointer-events: auto; }
+
+.toast-undo-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border-radius: 6px;
+  background: rgba(8, 102, 255, 0.25);
+  color: #8AC4FF;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.toast-undo-btn:hover {
+  background: rgba(8, 102, 255, 0.42);
+  color: #FFFFFF;
+}
+
+.fb-edit-trigger {
+  width: 34px;
+  height: 34px;
+  flex-shrink: 0;
+  opacity: 0.78;
+}
+
+.fb-edit-trigger:hover,
+.fb-edit-trigger.is-active {
+  opacity: 1;
+  color: var(--fb-blue);
+  background: var(--fb-blue-soft);
+}
+
+.fb-edit-form {
+  padding: 12px 16px;
+  border-top: 1px solid var(--fb-border-soft);
+  background: var(--fb-input);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.fb-chip--freeze {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--fb-blue);
+  background: var(--fb-blue-soft);
+}
+
+.fb-chip--freeze:hover {
+  filter: brightness(0.95);
+}
 
 @media (max-width: 1060px) {
   .fb-shell { grid-template-columns: 230px minmax(0, 1fr); }

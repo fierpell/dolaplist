@@ -226,3 +226,107 @@ export function formatBasketPlainText(basketItems, categoryLabels, title = 'Mark
   }
   return lines.join('\n').trim();
 }
+
+const CATEGORY_KEYWORDS = {
+  frozen: [
+    'dondurma', 'dondurul', 'donmus', 'donmuş', 'buzluk', 'nugget', 'mantı', 'manti',
+    'milföy', 'milfoy', 'frozen', 'ice cream', 'bezelye dondurul',
+  ],
+  dairy: [
+    'süt', 'sut', 'yoğurt', 'yogurt', 'peynir', 'kaşar', 'kasar', 'lor', 'labne',
+    'tereyağ', 'tereyag', 'kaymak', 'krema', 'ayran', 'kefir', 'milk', 'cheese', 'butter', 'cream',
+  ],
+  protein: [
+    'tavuk', 'et', 'kıyma', 'kiyma', 'köfte', 'kofte', 'balık', 'balik', 'somon', 'ton',
+    'yumurta', 'sucuk', 'salam', 'sosis', 'pastırma', 'pastirma', 'hindi', 'biftek',
+    'chicken', 'beef', 'meat', 'egg', 'fish', 'salmon', 'tuna', 'tofu',
+  ],
+  produce: [
+    'domates', 'salatalık', 'salatalik', 'biber', 'soğan', 'sogan', 'patates', 'havuç', 'havuc',
+    'elma', 'muz', 'portakal', 'limon', 'çilek', 'cilek', 'üzüm', 'uzum', 'armut', 'karpuz',
+    'marul', 'ıspanak', 'ispanak', 'maydanoz', 'roka', 'avokado', 'mantar', 'kabak', 'patlıcan', 'patlican',
+    'sarımsak', 'sarimsak', 'brokoli', 'karnabahar', 'tomato', 'cucumber', 'onion', 'potato', 'banana', 'apple', 'lettuce', 'spinach',
+  ],
+  drinks: [
+    'su', 'soda', 'maden suyu', 'kola', 'cola', 'gazoz', 'meyve suyu', 'çay', 'cay',
+    'kahve', 'coffee', 'tea', 'limonata', 'şalgam', 'salgam', 'enerji', 'juice', 'water', 'bira',
+  ],
+  pantry: [
+    'ekmek', 'makarna', 'pirinç', 'pirinc', 'bulgur', 'mercimek', 'nohut', 'fasulye', 'un',
+    'şeker', 'seker', 'tuz', 'zeytinyağ', 'zeytinyag', 'ayçiçek', 'aycicek', 'salça', 'salca',
+    'bal', 'reçel', 'recel', 'tahin', 'pekmez', 'fıstık', 'fistik', 'yulaf', 'mısır', 'misir',
+    'bread', 'pasta', 'rice', 'flour', 'sugar', 'oil', 'olive oil', 'oats', 'honey', 'cereal',
+  ],
+};
+
+function matchesKeyword(haystack, kw) {
+  if (kw.length <= 2) {
+    return haystack === kw || haystack.startsWith(`${kw} `) || haystack.endsWith(` ${kw}`) || haystack.includes(` ${kw} `);
+  }
+  return haystack.includes(kw);
+}
+
+export function guessCategoryFromName(name) {
+  const key = normalizeNameKey(name);
+  if (!key) return null;
+  for (const [cat, keywords] of Object.entries(CATEGORY_KEYWORDS)) {
+    if (keywords.some((kw) => matchesKeyword(key, kw))) {
+      return cat;
+    }
+  }
+  return null;
+}
+
+export function updateFridgeItem(items, id, patch) {
+  let updated = false;
+  const next = items.map((item) => {
+    if (item.id !== id) return item;
+    updated = true;
+    const cleanName = typeof patch.name === 'string' && patch.name.trim()
+      ? patch.name.trim().slice(0, 80)
+      : item.name;
+    const category = CATEGORIES.includes(patch.category) ? patch.category : item.category;
+    const unit = UNITS.includes(patch.unit) ? patch.unit : item.unit;
+    const qty = patch.qty !== undefined
+      ? Math.min(9999, Math.max(0.1, Number(patch.qty) || item.qty))
+      : item.qty;
+    const expiryDate = parseDateStr(patch.expiryDate) ? patch.expiryDate : item.expiryDate;
+    return { ...item, name: cleanName, category, qty, unit, expiryDate };
+  });
+  return { fridge: next, updated };
+}
+
+export function freezeFridgeItem(items, id, todayStr = formatLocalDate(), extraDays = 30) {
+  const minFrozenExpiry = addDaysToDateStr(todayStr, extraDays);
+  const target = items.find((x) => x.id === id);
+  if (!target) return { fridge: items.map((x) => ({ ...x })), updated: false };
+  const currentParsed = parseDateStr(target.expiryDate);
+  const minParsed = parseDateStr(minFrozenExpiry);
+  const nextExpiry = currentParsed && minParsed && currentParsed.utcMs > minParsed.utcMs
+    ? target.expiryDate
+    : minFrozenExpiry;
+  return updateFridgeItem(items, id, { category: 'frozen', expiryDate: nextExpiry });
+}
+
+export function createUndoStack(maxDepth = 15) {
+  const history = [];
+  const clone = (val) => JSON.parse(JSON.stringify(val));
+  return {
+    push(snapshot) {
+      history.push(clone(snapshot));
+      if (history.length > maxDepth) history.shift();
+    },
+    pop() {
+      return history.length > 0 ? clone(history.pop()) : null;
+    },
+    canUndo() {
+      return history.length > 0;
+    },
+    size() {
+      return history.length;
+    },
+    clear() {
+      history.length = 0;
+    },
+  };
+}

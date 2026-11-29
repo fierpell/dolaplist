@@ -28,7 +28,7 @@ jobs:
       - name: Stage static site
         run: |
           mkdir -p _site/src
-          cp index.html styles.css favicon.png apple-touch-icon.png logo.webp _site/
+          cp index.html styles.css manifest.webmanifest sw.js favicon.png apple-touch-icon.png logo.webp _site/
           cp src/*.js _site/src/
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3

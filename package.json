@@ -1,6 +1,6 @@
 {
   "name": "dolaplist",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "description": "Offline-first fridge expiry tracker and aisle-grouped supermarket basket built with zero external dependencies.",
   "type": "module",
   "scripts": {

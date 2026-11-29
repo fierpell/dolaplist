@@ -10,7 +10,9 @@ Canlı demo: https://fierpell.github.io/dolaplist/
 - **Akıllı markete aktarma:** Süresi dolmak üzere olan veya miktarı azalan ürünleri tek tıkla market listesine taşır; listede zaten olan ürünleri tekrar eklemek yerine miktarını birleştirir.
 - **Reyon bazlı market sepeti:** Markette reyonlar arasında geri dönmemek için alışveriş listesini kategorilere göre gruplar, ilerleme çubuğu gösterir ve WhatsApp/mesaj uyumlu düz metin olarak kopyalanabilir.
 - **Alışverişi tamamla -> Dolaba aktar:** Sepete atılan ürünleri tek ekrandan yeni SKT tarihlerini girerek doğrudan buzdolabı envanterine aktarır.
-- **Sıfır bağımlılık & tam mahremiyet:** Harici npm paketi veya sunucu veritabanı gerektirmez; tüm veriler yalnızca tarayıcıda (`localStorage`) saklanır ve JSON olarak yedeklenip geri yüklenebilir.
+- **Satır içi düzenleme & tek tıkla dondur (V2):** Ekli ürünün adını, miktarını, kategorisini veya SKT'sini kart içinden anında düzenleyebilir, artan ürünleri tek tıkla dondurucuya (+30 gün) taşıyabilirsin.
+- **Akıllı reyon tahmini & Geri Al (V2):** Ürün adını yazarken Türkçe/İngilizce anahtar kelimelere göre reyonu ve varsayılan raf ömrünü otomatik seçer; yanlışlıkla silinen ürünler toast içindeki **Geri Al** butonuyla veya `Ctrl+Z` ile tek hamlede kurtarılır.
+- **Çevrimdışı PWA & tam mahremiyet:** `manifest.webmanifest` ve Service Worker ile telefona kurulup internetsiz çalışır; harici paket veya sunucu veritabanı gerektirmez, tüm veriler tarayıcıda (`localStorage`) kalır ve JSON ile yedeklenebilir.
 
 ## Çalıştırma ve Test
 

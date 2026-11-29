@@ -3,14 +3,18 @@ import assert from 'node:assert/strict';
 import {
   addDaysToDateStr,
   computeFridgeSummary,
+  createUndoStack,
   daysUntilExpiry,
   findRestockCandidates,
   formatBasketPlainText,
+  freezeFridgeItem,
   getExpiryStatus,
   groupBasketByCategory,
+  guessCategoryFromName,
   mergeIntoBasket,
   sortFridgeItems,
   transferCheckedToFridge,
+  updateFridgeItem,
 } from '../src/inventory.js';
 import { sanitizeImportedState } from '../src/storage.js';
 
@@ -106,4 +110,56 @@ test('sanitizeImportedState rejects malformed JSON and clamps unsafe fields', ()
   assert.equal(cleaned.fridge[0].unit, 'adet');
   assert.equal(cleaned.fridge[0].qty, 0.1);
   assert.equal(cleaned.fridge[0].expiryDate, '2026-12-05');
+});
+
+test('guessCategoryFromName maps Turkish and English grocery names accurately', () => {
+  assert.equal(guessCategoryFromName('Süzme Yoğurt'), 'dairy');
+  assert.equal(guessCategoryFromName('Tavuk Göğsü'), 'protein');
+  assert.equal(guessCategoryFromName('Çeri Domates'), 'produce');
+  assert.equal(guessCategoryFromName('Soğuk Sıkım Zeytinyağı'), 'pantry');
+  assert.equal(guessCategoryFromName('Maden Suyu'), 'drinks');
+  assert.equal(guessCategoryFromName('Vanilyalı Dondurma'), 'frozen');
+  assert.equal(guessCategoryFromName('Greek yogurt'), 'dairy');
+  assert.equal(guessCategoryFromName('Bilinmeyen Şey 123'), null);
+});
+
+test('updateFridgeItem clamps unsafe fields and freezeFridgeItem moves item to frozen +30d', () => {
+  const start = [
+    { id: 'f1', name: 'Tavuk Göğsü', category: 'protein', qty: 500, unit: 'g', expiryDate: '2026-11-30' },
+  ];
+  const edited = updateFridgeItem(start, 'f1', {
+    name: '  Marine Tavuk  ',
+    category: 'invalid',
+    qty: -10,
+    unit: 'g',
+    expiryDate: '2026-12-02',
+  });
+  assert.equal(edited.updated, true);
+  assert.equal(edited.fridge[0].name, 'Marine Tavuk');
+  assert.equal(edited.fridge[0].category, 'protein');
+  assert.equal(edited.fridge[0].qty, 0.1);
+  assert.equal(edited.fridge[0].expiryDate, '2026-12-02');
+
+  const frozen = freezeFridgeItem(edited.fridge, 'f1', TODAY, 30);
+  assert.equal(frozen.updated, true);
+  assert.equal(frozen.fridge[0].category, 'frozen');
+  assert.equal(frozen.fridge[0].expiryDate, '2026-12-28');
+});
+
+test('createUndoStack keeps deep-cloned bounded history and pops safely', () => {
+  const stack = createUndoStack(2);
+  assert.equal(stack.canUndo(), false);
+  const s1 = { fridge: [{ id: '1', name: 'Süt' }], basket: [] };
+  const s2 = { fridge: [{ id: '2', name: 'Ekmek' }], basket: [] };
+  const s3 = { fridge: [{ id: '3', name: 'Muz' }], basket: [] };
+
+  stack.push(s1);
+  s1.fridge[0].name = 'MUTATED';
+  stack.push(s2);
+  stack.push(s3);
+
+  assert.equal(stack.size(), 2);
+  assert.equal(stack.pop().fridge[0].name, 'Muz');
+  assert.equal(stack.pop().fridge[0].name, 'Ekmek');
+  assert.equal(stack.pop(), null);
 });

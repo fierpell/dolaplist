@@ -3,15 +3,19 @@ import {
   UNITS,
   addDaysToDateStr,
   computeFridgeSummary,
+  createUndoStack,
   defaultShelfLifeDays,
   findRestockCandidates,
   formatBasketPlainText,
   formatLocalDate,
+  freezeFridgeItem,
   getExpiryStatus,
   groupBasketByCategory,
+  guessCategoryFromName,
   mergeIntoBasket,
   sortFridgeItems,
   transferCheckedToFridge,
+  updateFridgeItem,
 } from './inventory.js';
 import {
   createId,
@@ -50,12 +54,15 @@ const ui = {
   filterStatus: 'all',
   filterCategory: 'all',
   search: '',
+  editingId: null,
   checkoutOpen: false,
   checkoutDates: {},
   toast: '',
+  toastUndo: false,
   toastTimer: null,
 };
 
+const undoStack = createUndoStack(15);
 let state = loadState();
 document.documentElement.dataset.theme = ui.theme;
 
@@ -63,19 +70,47 @@ function t() {
   return STRINGS[ui.lang];
 }
 
-function showToast(msg) {
+function recordUndoSnapshot() {
+  undoStack.push(state);
+}
+
+function performUndo() {
+  const prev = undoStack.pop();
+  if (!prev) return;
+  state = prev;
+  ui.editingId = null;
+  persistAndRender();
+  showToast(t().toastUndone);
+}
+
+function syncToastDom() {
+  const elToast = document.getElementById('dl-toast');
+  if (!elToast) return;
+  elToast.className = ui.toast ? 'toast is-visible' : 'toast';
+  const children = [el('span', null, ui.toast)];
+  if (ui.toast && ui.toastUndo && undoStack.canUndo()) {
+    children.push(
+      el(
+        'button',
+        { type: 'button', className: 'toast-undo-btn', onClick: performUndo },
+        icon('undo', 14),
+        t().btnUndo
+      )
+    );
+  }
+  elToast.replaceChildren(...children);
+}
+
+function showToast(msg, opts = {}) {
   ui.toast = msg;
+  ui.toastUndo = Boolean(opts.undo);
   if (ui.toastTimer) window.clearTimeout(ui.toastTimer);
   ui.toastTimer = window.setTimeout(() => {
     ui.toast = '';
-    const elToast = document.getElementById('dl-toast');
-    if (elToast) elToast.className = 'toast';
-  }, 2500);
-  const elToast = document.getElementById('dl-toast');
-  if (elToast) {
-    elToast.textContent = msg;
-    elToast.className = 'toast is-visible';
-  }
+    ui.toastUndo = false;
+    syncToastDom();
+  }, ui.toastUndo ? 5000 : 2600);
+  syncToastDom();
 }
 
 function persistAndRender() {
@@ -257,6 +292,9 @@ function renderTopbar(summary, uncheckedBasket) {
     el(
       'div',
       { className: 'fb-top-right' },
+      undoStack.canUndo()
+        ? el('button', { type: 'button', className: 'fb-circle-btn', title: `${s.btnUndo} (Ctrl+Z)`, 'aria-label': s.btnUndo, onClick: performUndo }, icon('undo', 17))
+        : null,
       el('button', { type: 'button', className: 'fb-circle-btn', title: s.backupExport, onClick: exportBackup }, icon('download', 17)),
       el('button', { type: 'button', className: 'fb-circle-btn', title: s.backupImport, onClick: triggerImportBackup }, icon('upload', 17)),
       el('button', { type: 'button', className: 'fb-circle-btn', title: 'TR / EN', onClick: toggleLang }, ui.lang.toUpperCase()),
@@ -335,8 +373,28 @@ function renderLeftRail(summary, todayStr) {
     el(
       'div',
       { style: 'display:flex;gap:10px;padding:4px 10px;font-size:12.5px;color:var(--fb-muted)' },
-      el('button', { type: 'button', style: 'text-decoration:underline', onClick: () => { state = createSampleState(todayStr); persistAndRender(); } }, s.resetSample),
-      el('button', { type: 'button', style: 'text-decoration:underline', onClick: () => { state = { version: 1, fridge: [], basket: [] }; persistAndRender(); } }, s.clearAll)
+      el('button', {
+        type: 'button',
+        style: 'text-decoration:underline',
+        onClick: () => {
+          recordUndoSnapshot();
+          state = createSampleState(todayStr);
+          ui.editingId = null;
+          persistAndRender();
+          showToast(s.resetSample, { undo: true });
+        },
+      }, s.resetSample),
+      el('button', {
+        type: 'button',
+        style: 'text-decoration:underline',
+        onClick: () => {
+          recordUndoSnapshot();
+          state = { version: 1, fridge: [], basket: [] };
+          ui.editingId = null;
+          persistAndRender();
+          showToast(s.toastCleared, { undo: true });
+        },
+      }, s.clearAll)
     )
   );
 }
@@ -437,15 +495,29 @@ function renderRightRail(restockCandidates, todayStr) {
 function renderFridgeFeed(summary, todayStr) {
   const s = t();
   const defaultExpiry = addDaysToDateStr(todayStr, 7);
-  let expiryInputRef = null;
+  let categoryTouched = false;
+  let expiryTouched = false;
 
-  expiryInputRef = el('input', {
+  const categorySelectRef = el(
+    'select',
+    {
+      name: 'category',
+      className: 'fb-select',
+      style: 'flex:1;min-width:140px',
+      'aria-label': s.addCategory,
+      onChange: () => { categoryTouched = true; },
+    },
+    CATEGORIES.map((cat) => el('option', { value: cat }, s.categories[cat]))
+  );
+
+  const expiryInputRef = el('input', {
     type: 'date',
     name: 'expiryDate',
     className: 'fb-input-box',
     value: defaultExpiry,
     required: true,
     'aria-label': s.addExpiry,
+    onChange: () => { expiryTouched = true; },
   });
 
   const statStrip = el(
@@ -497,16 +569,22 @@ function renderFridgeFeed(summary, todayStr) {
         placeholder: ui.lang === 'tr' ? 'Dolaba ne koyuyorsun? (Örn. Süzme yoğurt, süt...)' : 'What did you put in the fridge?',
         maxlength: '80',
         required: true,
+        onInput: (e) => {
+          if (categoryTouched) return;
+          const guessed = guessCategoryFromName(e.currentTarget.value);
+          if (guessed) {
+            categorySelectRef.value = guessed;
+            if (!expiryTouched) {
+              expiryInputRef.value = addDaysToDateStr(todayStr, defaultShelfLifeDays(guessed));
+            }
+          }
+        },
       })
     ),
     el(
       'div',
       { className: 'fb-composer-row' },
-      el(
-        'select',
-        { name: 'category', className: 'fb-select', style: 'flex:1;min-width:140px', 'aria-label': s.addCategory },
-        CATEGORIES.map((cat) => el('option', { value: cat }, s.categories[cat]))
-      ),
+      categorySelectRef,
       el('input', { type: 'number', name: 'qty', className: 'fb-input-box fb-qty-input', value: '1', min: '0.1', step: 'any' }),
       el('select', { name: 'unit', className: 'fb-select' }, UNITS.map((u) => el('option', { value: u }, u))),
       expiryInputRef
@@ -523,7 +601,7 @@ function renderFridgeFeed(summary, todayStr) {
             {
               type: 'button',
               className: 'fb-chip',
-              onClick: () => { if (expiryInputRef) expiryInputRef.value = addDaysToDateStr(todayStr, d); },
+              onClick: () => { expiryTouched = true; expiryInputRef.value = addDaysToDateStr(todayStr, d); },
             },
             `+${d}${ui.lang === 'tr' ? 'g' : 'd'}`
           )
@@ -567,9 +645,105 @@ function renderFridgeFeed(summary, todayStr) {
     ? el('div', { className: 'fb-empty' }, s.emptyFridge)
     : visible.map((item) => {
         const { status } = getExpiryStatus(item.expiryDate, todayStr);
+        const isEditing = ui.editingId === item.id;
+        let editExpiryRef = null;
+
+        if (isEditing) {
+          editExpiryRef = el('input', {
+            type: 'date',
+            name: 'expiryDate',
+            className: 'fb-input-box',
+            value: item.expiryDate,
+            required: true,
+          });
+        }
+
+        const editPanel = isEditing
+          ? el(
+              'form',
+              {
+                className: 'fb-edit-form',
+                onSubmit: (e) => {
+                  e.preventDefault();
+                  const f = e.currentTarget;
+                  const res = updateFridgeItem(state.fridge, item.id, {
+                    name: f.elements.name.value,
+                    category: f.elements.category.value,
+                    qty: f.elements.qty.value,
+                    unit: f.elements.unit.value,
+                    expiryDate: f.elements.expiryDate.value,
+                  });
+                  state.fridge = res.fridge;
+                  ui.editingId = null;
+                  persistAndRender();
+                  showToast(s.toastUpdated);
+                },
+              },
+              el(
+                'div',
+                { className: 'fb-composer-row' },
+                el('input', { type: 'text', name: 'name', className: 'fb-input-box', style: 'flex:2;min-width:160px', value: item.name, maxlength: '80', required: true }),
+                el(
+                  'select',
+                  { name: 'category', className: 'fb-select', style: 'flex:1;min-width:130px' },
+                  CATEGORIES.map((cat) => el('option', { value: cat, selected: cat === item.category }, s.categories[cat]))
+                )
+              ),
+              el(
+                'div',
+                { className: 'fb-composer-row' },
+                el('input', { type: 'number', name: 'qty', className: 'fb-input-box fb-qty-input', value: String(item.qty), min: '0.1', step: 'any' }),
+                el('select', { name: 'unit', className: 'fb-select' }, UNITS.map((u) => el('option', { value: u, selected: u === item.unit }, u))),
+                editExpiryRef
+              ),
+              el(
+                'div',
+                { className: 'fb-composer-foot' },
+                el(
+                  'div',
+                  { className: 'fb-chip-group' },
+                  [3, 7].map((d) =>
+                    el(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'fb-chip',
+                        onClick: () => { if (editExpiryRef) editExpiryRef.value = addDaysToDateStr(todayStr, d); },
+                      },
+                      `+${d}${ui.lang === 'tr' ? 'g' : 'd'}`
+                    )
+                  ),
+                  el(
+                    'button',
+                    {
+                      type: 'button',
+                      className: 'fb-chip fb-chip--freeze',
+                      onClick: () => {
+                        recordUndoSnapshot();
+                        const res = freezeFridgeItem(state.fridge, item.id, todayStr, 30);
+                        state.fridge = res.fridge;
+                        ui.editingId = null;
+                        persistAndRender();
+                        showToast(s.toastFrozen(item.name), { undo: true });
+                      },
+                    },
+                    icon('snowflake', 13),
+                    s.btnFreeze
+                  )
+                ),
+                el(
+                  'div',
+                  { style: 'display:flex;gap:6px' },
+                  el('button', { type: 'button', className: 'fb-btn fb-btn--secondary', onClick: () => { ui.editingId = null; render(); } }, s.btnCancel),
+                  el('button', { type: 'submit', className: 'fb-btn fb-btn--primary' }, icon('check', 15), s.btnSave)
+                )
+              )
+            )
+          : null;
+
         return el(
           'article',
-          { className: 'fb-post' },
+          { className: isEditing ? 'fb-post is-editing' : 'fb-post' },
           el(
             'div',
             { className: 'fb-post-body' },
@@ -583,8 +757,23 @@ function renderFridgeFeed(summary, todayStr) {
                 el('div', { className: 'fb-post-title-row' }, el('span', { className: 'fb-post-title' }, item.name), renderExpiryBadge(item, todayStr)),
                 el('div', { className: 'fb-post-meta tabular' }, `${s.categories[item.category] || item.category} · SKT ${item.expiryDate}`)
               )
+            ),
+            el(
+              'button',
+              {
+                type: 'button',
+                className: isEditing ? 'fb-circle-btn fb-edit-trigger is-active' : 'fb-circle-btn fb-edit-trigger',
+                title: s.btnEdit,
+                'aria-label': s.btnEdit,
+                onClick: () => {
+                  ui.editingId = isEditing ? null : item.id;
+                  render();
+                },
+              },
+              icon(isEditing ? 'x' : 'edit', 15)
             )
           ),
+          editPanel,
           el(
             'div',
             { className: 'fb-post-actions' },
@@ -600,9 +789,15 @@ function renderFridgeFeed(summary, todayStr) {
                   onClick: () => {
                     const step = item.unit === 'g' || item.unit === 'mL' ? 50 : 1;
                     const nextQty = Number((item.qty - step).toFixed(2));
-                    if (nextQty <= 0) state.fridge = state.fridge.filter((x) => x.id !== item.id);
-                    else item.qty = nextQty;
-                    persistAndRender();
+                    if (nextQty <= 0) {
+                      recordUndoSnapshot();
+                      state.fridge = state.fridge.filter((x) => x.id !== item.id);
+                      persistAndRender();
+                      showToast(s.toastRemoved(item.name), { undo: true });
+                    } else {
+                      item.qty = nextQty;
+                      persistAndRender();
+                    }
                   },
                 },
                 icon('minus', 14)
@@ -648,8 +843,11 @@ function renderFridgeFeed(summary, todayStr) {
                 type: 'button',
                 className: 'fb-action-btn fb-action-btn--red',
                 onClick: () => {
+                  recordUndoSnapshot();
                   state.fridge = state.fridge.filter((x) => x.id !== item.id);
+                  if (ui.editingId === item.id) ui.editingId = null;
                   persistAndRender();
+                  showToast(s.toastRemoved(item.name), { undo: true });
                 },
               },
               icon('check', 16),
@@ -701,6 +899,18 @@ function renderMarketFeed() {
     el('div', { className: 'fb-progress-bar' }, el('div', { className: 'fb-progress-fill', style: `width:${pct}%` }))
   );
 
+  let marketCatTouched = false;
+  const marketCategoryRef = el(
+    'select',
+    {
+      name: 'category',
+      className: 'fb-select',
+      style: 'flex:1;min-width:140px',
+      onChange: () => { marketCatTouched = true; },
+    },
+    CATEGORIES.map((cat) => el('option', { value: cat }, s.categories[cat]))
+  );
+
   const composer = el(
     'form',
     {
@@ -721,12 +931,17 @@ function renderMarketFeed() {
         placeholder: s.marketNamePlaceholder,
         maxlength: '80',
         required: true,
+        onInput: (e) => {
+          if (marketCatTouched) return;
+          const guessed = guessCategoryFromName(e.currentTarget.value);
+          if (guessed) marketCategoryRef.value = guessed;
+        },
       })
     ),
     el(
       'div',
       { className: 'fb-composer-row' },
-      el('select', { name: 'category', className: 'fb-select', style: 'flex:1;min-width:140px' }, CATEGORIES.map((cat) => el('option', { value: cat }, s.categories[cat]))),
+      marketCategoryRef,
       el('input', { type: 'number', name: 'qty', className: 'fb-input-box fb-qty-input', value: '1', min: '0.1', step: 'any' }),
       el('select', { name: 'unit', className: 'fb-select' }, UNITS.map((u) => el('option', { value: u }, u)))
     ),
@@ -791,9 +1006,15 @@ function renderMarketFeed() {
                       className: 'fb-step-btn',
                       onClick: () => {
                         const nextQty = Number((item.qty - 1).toFixed(2));
-                        if (nextQty <= 0) state.basket = state.basket.filter((x) => x.id !== item.id);
-                        else item.qty = nextQty;
-                        persistAndRender();
+                        if (nextQty <= 0) {
+                          recordUndoSnapshot();
+                          state.basket = state.basket.filter((x) => x.id !== item.id);
+                          persistAndRender();
+                          showToast(s.toastRemoved(item.name), { undo: true });
+                        } else {
+                          item.qty = nextQty;
+                          persistAndRender();
+                        }
                       },
                     },
                     icon('minus', 14)
@@ -816,7 +1037,12 @@ function renderMarketFeed() {
                     className: 'fb-circle-btn',
                     style: 'width:32px;height:32px',
                     'aria-label': 'Remove',
-                    onClick: () => { state.basket = state.basket.filter((x) => x.id !== item.id); persistAndRender(); },
+                    onClick: () => {
+                      recordUndoSnapshot();
+                      state.basket = state.basket.filter((x) => x.id !== item.id);
+                      persistAndRender();
+                      showToast(s.toastRemoved(item.name), { undo: true });
+                    },
                   },
                   icon('trash', 15)
                 )
@@ -886,7 +1112,13 @@ function render() {
   const restockCandidates = findRestockCandidates(state.fridge, state.basket, todayStr);
   const uncheckedBasket = state.basket.filter((b) => !b.checked).length;
 
-  const toastEl = el('div', { id: 'dl-toast', className: ui.toast ? 'toast is-visible' : 'toast', role: 'status' }, ui.toast);
+  const toastChildren = [el('span', null, ui.toast)];
+  if (ui.toast && ui.toastUndo && undoStack.canUndo()) {
+    toastChildren.push(
+      el('button', { type: 'button', className: 'toast-undo-btn', onClick: performUndo }, icon('undo', 14), t().btnUndo)
+    );
+  }
+  const toastEl = el('div', { id: 'dl-toast', className: ui.toast ? 'toast is-visible' : 'toast', role: 'status' }, ...toastChildren);
 
   const nodes = [
     renderTopbar(summary, uncheckedBasket),
@@ -902,6 +1134,31 @@ function render() {
   ].filter(Boolean);
 
   root.replaceChildren(...nodes);
+}
+
+window.addEventListener('keydown', (e) => {
+  const tag = document.activeElement && document.activeElement.tagName;
+  const typing = tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
+  if ((e.ctrlKey || e.metaKey) && !e.shiftKey && e.key.toLowerCase() === 'z' && !typing) {
+    if (undoStack.canUndo()) {
+      e.preventDefault();
+      performUndo();
+    }
+  } else if (e.key === 'Escape') {
+    if (ui.checkoutOpen) {
+      ui.checkoutOpen = false;
+      render();
+    } else if (ui.editingId) {
+      ui.editingId = null;
+      render();
+    }
+  }
+});
+
+if ('serviceWorker' in navigator && (window.location.protocol === 'https:' || window.location.protocol === 'http:')) {
+  window.addEventListener('load', () => {
+    navigator.serviceWorker.register('./sw.js').catch(() => { /* ignore SW errors in restricted environments */ });
+  });
 }
 
 render();
